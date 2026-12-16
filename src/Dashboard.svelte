@@ -1,4 +1,5 @@
 <script>
+  import { ENVS, ENV_IDS, appBase, envOf } from '../shared/envs.js';
 
   let { user, onLogout } = $props();
 
@@ -6,7 +7,8 @@
   const APPS_URL = '/api/apps';
   const DEPLOYS_URL = '/api/deploys';
   const LOGS_BASE = '/api/logs';
-  const ENV_LABELS = { dev: 'Dev', staging: 'Staging', prod: 'Prod' };
+  const ENV_LABELS = Object.fromEntries(ENVS.map((e) => [e.id, e.label]));
+  const ENV_CHIPS = Object.fromEntries(ENVS.map((e) => [e.id, e.short ?? e.label]));
   const PM2_STATUS_URL = WEBHOOK_BASE + '/hooks/pm2-status';
   // Apagar/encender y refrescar van por el servidor (/api/power, /api/refresh): él pone el token, el navegador nunca lo ve
   let powerEnabled = $state(false);
@@ -49,7 +51,7 @@
       if (res.status === 401) return onLogout(false);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
-      PROJECT_BY_APP = data.map; // el cambio alcanza a la app en Dev, Staging y Prod
+      PROJECT_BY_APP = data.map; // el cambio alcanza a la app en todos sus ambientes
       // Su grupo nuevo se abre: si no, la app que acabas de mover desaparecería dentro de un grupo plegado
       if (data.project) expandedGroups[data.project] = true;
       projEditing = null;
@@ -178,28 +180,29 @@
 
   // Una misma app vive en varios ambientes como entradas separadas de apps.json
   // (nexus_back, nexus_back_dev, nexus_back_staging): se agrupan por el id sin el
-  // sufijo de ambiente. Una entrada sin `env` cuenta como dev, igual que en las pestañas.
-  const ENV_ORDER = ['dev', 'staging', 'prod'];
-  const envOf = (p) => (p.env === 'staging' || p.env === 'prod' ? p.env : 'dev');
-  const baseId = (id) => id.replace(/[-_](dev|staging)$/, '');
+  // sufijo de ambiente (appBase). Una entrada sin `env` cuenta como dev, igual que en las pestañas.
 
   const instancesByBase = $derived.by(() => {
     const map = {};
     for (const p of projects) {
-      const inst = (map[baseId(p.id)] ??= {});
+      const inst = (map[appBase(p.id)] ??= {});
       inst[envOf(p)] ??= p.id;
     }
     return map;
   });
 
-  // Ambientes donde está desplegada la app de esta fila (dev → staging → prod), con el id de cada instancia
+  // Ambientes donde está desplegada la app de esta fila (dev → test → staging → prod), con el id de cada instancia
   function appEnvs(project) {
-    const inst = instancesByBase[baseId(project.id)] ?? {};
-    return ENV_ORDER.filter((e) => inst[e]).map((e) => ({ env: e, id: inst[e] }));
+    const inst = instancesByBase[appBase(project.id)] ?? {};
+    return ENV_IDS.filter((e) => inst[e]).map((e) => ({ env: e, id: inst[e] }));
   }
 
   const isSuper = user.role === 'superadmin';
-  let activeEnv = $state(user.tabs[0] ?? 'dev');
+  // Las pestañas opcionales (Test) solo salen si alguna app que ve este usuario las usa
+  const optionalEnvs = ENVS.filter((e) => e.optional).map((e) => e.id);
+  const tabs = $derived(user.tabs.filter((t) => !optionalEnvs.includes(t) || projects.some((p) => envOf(p) === t)));
+  let chosenEnv = $state('dev');
+  const activeEnv = $derived(tabs.includes(chosenEnv) ? chosenEnv : (tabs[0] ?? 'dev'));
 
   function setSort(key) {
     if (sortKey === key) {
@@ -226,9 +229,9 @@
       case 'status': return effectiveStatus(project.id).kind;
       case 'live': return liveStatus(project) === 'online' ? 0 : 1;
       case 'envs': {
-        // Primero las que ya llegaron a prod, luego a staging, y al final las que solo están en dev
+        // Primero las que ya llegaron a prod, luego a staging, a test, y al final las que solo están en dev
         const e = appEnvs(project).map((x) => x.env);
-        return ['prod', 'staging', 'dev'].map((k) => (e.includes(k) ? 0 : 1)).join('');
+        return ENV_IDS.toReversed().map((k) => (e.includes(k) ? 0 : 1)).join('');
       }
       default: return '';
     }
@@ -296,12 +299,12 @@
       for (const v of valuesOf(p, key)) counts.set(v, (counts.get(v) ?? 0) + 1);
     }
     for (const v of filters[key] ?? []) if (!counts.has(v)) counts.set(v, 0);
-    const rank = (v) => ENV_ORDER.findIndex((e) => ENV_LABELS[e] === v);
+    const rank = (v) => ENV_IDS.findIndex((e) => ENV_LABELS[e] === v);
     return [...counts]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) =>
         key === 'envs'
-          ? rank(a.value) - rank(b.value) // Dev, Staging, Prod
+          ? rank(a.value) - rank(b.value) // Dev, Test, Staging, Prod
           : String(a.value).localeCompare(String(b.value), 'es', { numeric: true })
       );
   }
@@ -344,7 +347,7 @@
 
   // Los valores de una pestaña no existen en las otras: al cambiar, se parte sin filtros
   function setEnv(env) {
-    activeEnv = env;
+    chosenEnv = env;
     filters = {};
     closePops();
   }
@@ -854,13 +857,13 @@
 <div class="app">
   <div class="container">
 
-    {#if user.tabs.length === 0}
+    {#if tabs.length === 0}
       <p class="placeholder-msg">Tu usuario aún no tiene pestañas asignadas. Pídele acceso al superadmin.</p>
     {:else}
 
     <div class="panel env-{activeEnv}">
       <div class="env-tabs">
-        {#each user.tabs as env (env)}
+        {#each tabs as env (env)}
           <button
             type="button"
             class="env-tab env-{env} {activeEnv === env ? 'active' : ''}"
@@ -971,10 +974,10 @@
                 <td class="envs-cell">
                   <div class="env-chips">
                     {#each appEnvs(project) as e (e.env)}
-                      {#if user.tabs.includes(e.env) && e.env !== activeEnv}
-                        <button type="button" class="env-chip chip-{e.env} chip-link" onclick={() => setEnv(e.env)} title="Ir a {ENV_LABELS[e.env]} ({e.id})">{e.env === 'staging' ? 'Stag' : ENV_LABELS[e.env]}</button>
+                      {#if tabs.includes(e.env) && e.env !== activeEnv}
+                        <button type="button" class="env-chip chip-{e.env} chip-link" onclick={() => setEnv(e.env)} title="Ir a {ENV_LABELS[e.env]} ({e.id})">{ENV_CHIPS[e.env]}</button>
                       {:else}
-                        <span class="env-chip chip-{e.env}" title="{ENV_LABELS[e.env]}: {e.id}">{e.env === 'staging' ? 'Stag' : ENV_LABELS[e.env]}</span>
+                        <span class="env-chip chip-{e.env}" title="{ENV_LABELS[e.env]}: {e.id}">{ENV_CHIPS[e.env]}</span>
                       {/if}
                     {/each}
                   </div>
@@ -1202,7 +1205,7 @@
             {:else}
               <tr class="empty-row">
                 <td colspan="13" class="placeholder-msg">
-                  {activeFilterKeys.length ? 'Ningún proyecto coincide con los filtros' : activeEnv === 'staging' ? 'Aún no hay proyectos en Staging' : activeEnv === 'prod' ? 'Aún no hay proyectos en producción' : 'No hay proyectos'}
+                  {activeFilterKeys.length ? 'Ningún proyecto coincide con los filtros' : activeEnv === 'prod' ? 'Aún no hay proyectos en producción' : activeEnv === 'dev' ? 'No hay proyectos' : `Aún no hay proyectos en ${ENV_LABELS[activeEnv]}`}
                 </td>
               </tr>
             {/each}
@@ -1579,6 +1582,7 @@
 
   /* Color por entorno: pestaña y header de la tabla comparten tono */
   .env-dev   { --env-main: var(--primary); --env-light: #8da2fb; }
+  .env-test  { --env-main: #a21caf; --env-light: #e879f9; }
   .env-staging { --env-main: #d97706; --env-light: #fbbf24; }
   .env-prod  { --env-main: #059669; --env-light: #34d399; }
 
@@ -1973,7 +1977,7 @@
   }
 
   /* Ambientes donde esta la app: etiquetas solidas con el color de cada pestana,
-     las tres siempre en una linea (staging se abrevia "Stag") */
+     siempre en una sola linea (staging se abrevia "Stag") */
   .env-chips {
     display: flex;
     flex-wrap: nowrap;
@@ -2007,6 +2011,7 @@
   }
 
   .chip-dev { background: var(--primary); }
+  .chip-test { background: #a21caf; }
   .chip-staging { background: #d97706; }
   .chip-prod { background: #059669; }
 

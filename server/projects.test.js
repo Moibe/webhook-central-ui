@@ -1,5 +1,5 @@
 // Proyecto de cada app editable desde la UI: todos lo leen (de sus apps), solo el superadmin lo cambia.
-// Regla: el proyecto es de la app, no del ambiente — Dev, Staging y Prod de una misma app dicen lo mismo.
+// Regla: el proyecto es de la app, no del ambiente — todos los ambientes de una misma app dicen lo mismo.
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -77,6 +77,7 @@ describe('/api/projects (servidor real)', () => {
       { id: 'nueva_app', name: 'Nueva', owner: 'ana' },
       { id: 'ajena', name: 'Ajena', owner: 'otro' },
       { id: 'fam_dev', name: 'Fam (Dev)', owner: 'ana', env: 'dev' },
+      { id: 'fam_test', name: 'Fam (Test)', owner: 'ana', env: 'test' },
       { id: 'fam_staging', name: 'Fam (Staging)', owner: 'ana', env: 'staging' },
       { id: 'fam', name: 'Fam', owner: 'ana', env: 'prod' },
     ]));
@@ -192,6 +193,16 @@ describe('/api/projects (servidor real)', () => {
     assert.equal(res.json.project, 'Santander');
     assert.equal(fileMap().nueva_app, 'Santander');
     assert.ok(!Object.values(fileMap()).includes('Proyecto Nuevo'));
+  });
+
+  it('regla: Test también es la misma app; se cambia desde ahí y alcanza a los demás', async () => {
+    const res = await put(root, 'fam_test', 'Desde Test');
+    assert.equal(res.status, 200);
+    for (const id of ['fam_dev', 'fam_test', 'fam_staging', 'fam']) assert.equal(res.json.map[id], 'Desde Test', id);
+    assert.equal(fileMap().fam, 'Desde Test');
+    assert.equal(fileMap().fam_test, undefined, 'se guarda una sola vez, por app');
+    assert.equal((await put(root, 'fam_test', '')).status, 200);
+    for (const id of ['fam_dev', 'fam_test', 'fam_staging', 'fam']) assert.equal((await root('/api/projects')).json[id], undefined, id);
   });
 
   it('renombrar: vacío o inválido 400, proyecto inexistente 404', async () => {

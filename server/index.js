@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import * as store from './store.js';
 import * as mail from './mail.js';
 import { passwordEmail } from './mail-templates.js';
+import { appBase } from '../shared/envs.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 4174);
@@ -83,7 +84,7 @@ async function projectsFor(user) {
   const map = store.projectMap();
   const out = {};
   for (const { id } of await allowedApps(user)) {
-    const name = map[store.appBase(id)];
+    const name = map[appBase(id)];
     if (name) out[id] = name;
   }
   return out;
@@ -174,7 +175,7 @@ async function handleApi(req, res, url) {
     const { project } = await readBody(req);
     try {
       const saved = store.setProject(appId, project);
-      console.log(`Proyecto de ${store.appBase(appId)} (todos sus ambientes) → ${saved || '(sin proyecto)'} · por ${user.username}`);
+      console.log(`Proyecto de ${appBase(appId)} (todos sus ambientes) → ${saved || '(sin proyecto)'} · por ${user.username}`);
       return send(res, 200, { ok: true, project: saved, map: await projectsFor(user) });
     } catch (e) {
       return send(res, 400, { error: e.message });

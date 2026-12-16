@@ -2,10 +2,10 @@ import { scryptSync, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ENV_IDS, appBase, envRank } from '../shared/envs.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const DATA_FILE = process.env.DATA_FILE ?? resolve(HERE, '../data/users.json');
-export const TABS = ['dev', 'staging', 'prod'];
 
 function load() {
   if (!existsSync(DATA_FILE)) return { users: {}, sessions: {} };
@@ -37,7 +37,7 @@ export function publicUser(u) {
     role: u.role,
     email: u.email ?? '',
     phone: u.phone ?? '',
-    tabs: [...TABS], // todos ven las pestañas; la visibilidad de apps depende del owner
+    tabs: [...ENV_IDS], // todos ven las pestañas (la UI esconde las opcionales sin uso); la visibilidad de apps depende del owner
     must_change: !!u.must_change,
   };
 }
@@ -190,13 +190,11 @@ const DEFAULT_PROJECTS = {
 };
 
 // Regla: el proyecto es de la app, no de cada ambiente. nexus_back_dev, nexus_back_staging y nexus_back son
-// la misma app (mismo criterio que la columna Ambientes de la UI), así que se guarda una sola vez por app
-// (db.app_projects: app base -> nombre) y Dev, Staging y Prod no pueden quedar con nombres distintos.
-export const appBase = (id) => String(id).replace(/[-_](dev|staging)$/, '');
-const envRank = (id) => (/[-_]dev$/.test(id) ? 0 : /[-_]staging$/.test(id) ? 1 : 2); // dev, staging, prod
+// la misma app (mismo criterio que la columna Ambientes de la UI: appBase), así que se guarda una sola vez por app
+// (db.app_projects: app base -> nombre) y sus ambientes no pueden quedar con nombres distintos.
 
 // Del mapa viejo (un nombre por instancia) al nuevo (uno por app). Si los ambientes no coinciden manda Dev;
-// si Dev no tiene proyecto, Staging; y si tampoco, Prod. Devuelve también qué nombres se descartaron.
+// si Dev no tiene proyecto, el ambiente que le sigue (Test, Staging, Prod). Devuelve también qué nombres se descartaron.
 function fromLegacy(legacy) {
   const map = {};
   const pick = {};
@@ -262,7 +260,7 @@ export function renameProject(from, to) {
   return { project: target, apps };
 }
 
-// Se puede llamar con cualquier instancia (nexus_back_staging): el cambio es para la app en sus tres ambientes
+// Se puede llamar con cualquier instancia (nexus_back_staging): el cambio es para la app en todos sus ambientes
 export function setProject(appId, name) {
   const clean = cleanProjectName(name);
   const base = appBase(appId);
