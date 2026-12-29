@@ -732,7 +732,8 @@
     preClickIds[project.id] = backendDeploys[project.id]?.id ?? null;
     hookStates[project.id] = 'loading';
     try {
-      await fetch(webhookUrl(project), { mode: 'no-cors' });
+      // POST: es lo único que aceptan los hooks de desplegar (http-methods en hooks.json). Con no-cors un 405 no se nota.
+      await fetch(webhookUrl(project), { method: 'POST', mode: 'no-cors' });
     } catch (_) {
       hookStates[project.id] = 'error';
     }
