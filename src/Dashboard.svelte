@@ -130,7 +130,7 @@
 
   let backendDeploys = $state({}); // app -> último registro leído de deploys.jsonl
   let pollOk = $state(false); // false hasta el primer poll exitoso
-  let pm2Status = $state({}); // pm2_name -> status ('online', 'stopped', 'errored', ...)
+  let pm2Status = $state({}); // pm2_name (o 'docker:<id>') -> status ('online', 'stopped', 'errored', ...)
 
   let powerTarget = $state(null); // { project, action: 'stop'|'start' }
   let powerTyped = $state('');
@@ -448,12 +448,19 @@
   }
 
   function liveStatus(project) {
-    if (!project.pm2_name) return 'unknown';
-    return pm2Status[project.pm2_name] ?? 'unknown';
+    return pm2Status[project.pm2_name ?? `docker:${project.id}`] ?? 'unknown';
   }
 
   function canPower(project) {
-    return isSuper && !!project.pm2_name && powerEnabled && !POWER_PROTECTED.includes(project.pm2_name);
+    if (!isSuper || !powerEnabled) return false;
+    // Docker: sin contenedores no hay nada que encender (se crean con el cohete)
+    if (!project.pm2_name) return !!project.docker && liveStatus(project) !== 'unknown';
+    return !POWER_PROTECTED.includes(project.pm2_name);
+  }
+
+  function liveTitle(project, live) {
+    const donde = project.pm2_name ? `pm2 · ${project.pm2_name}` : 'Docker';
+    return live === 'unknown' ? 'Sin datos de si está prendida' : `${LIVE_LABELS[live] ?? live} (${donde})`;
   }
 
   // En dev basta un clic de confirmación; en prod (o sin env) hay que escribir el id
@@ -1188,15 +1195,21 @@
                   {#if canPower(project)}
                     <button
                       type="button"
-                      class="live-dot live-btn live-{live}"
+                      class="live-btn"
                       onclick={() => openPower(project)}
-                      title="pm2 · {project.pm2_name}: {live} — clic para {live === 'online' ? 'apagar' : 'encender'}"
+                      title="{liveTitle(project, live)} — clic para {live === 'online' ? 'apagar' : 'encender'}"
                       aria-label="Estado en vivo de {project.name}: {live}. Clic para {live === 'online' ? 'apagar' : 'encender'}"
-                    ></button>
+                    >
+                      <span class="live-dot live-{live}"></span>
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                        <path d="M12 3v9"/>
+                        <path d="M6.3 7a8 8 0 1 0 11.4 0"/>
+                      </svg>
+                    </button>
                   {:else}
                     <span
                       class="live-dot live-{live}"
-                      title="pm2 · {project.pm2_name}: {live}"
+                      title={liveTitle(project, live)}
                       aria-label="Estado en vivo de {project.name}: {live}"
                     ></span>
                   {/if}
@@ -1286,9 +1299,9 @@
         </header>
         <p class="power-text">
           {#if stopping}
-            Se detendrá el proceso <strong>{pp.pm2_name}</strong> en pm2 y la app dejará de responder hasta que la vuelvas a encender.
+            {#if pp.pm2_name}Se detendrá el proceso <strong>{pp.pm2_name}</strong> en pm2{:else}Se detendrán sus contenedores de Docker (sus datos no se borran){/if} y la app dejará de responder hasta que la vuelvas a encender.
           {:else}
-            Se iniciará el proceso <strong>{pp.pm2_name}</strong> en pm2.
+            {#if pp.pm2_name}Se iniciará el proceso <strong>{pp.pm2_name}</strong> en pm2.{:else}Se iniciarán sus contenedores de Docker. Puede tardar unos segundos.{/if}
           {/if}
         </p>
         {#if powerNeedsTyping(pp)}
@@ -2576,17 +2589,48 @@
     animation: none;
   }
 
-  button.live-btn {
-    border: 2px solid transparent;
+  /* Con marco y símbolo de encendido, como los demás botones de la fila; el punto solo (sin marco) es informativo */
+  .live-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 56px;
+    height: 32px;
     padding: 0;
+    border: 1px solid #cbd5e1;
+    background: #ffffff;
+    color: #475569;
+    border-radius: 8px;
     cursor: pointer;
     vertical-align: middle;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
   }
 
-  button.live-btn:hover,
-  button.live-btn:focus-visible {
+  .live-btn .live-dot {
+    box-sizing: border-box;
+    flex-shrink: 0;
+  }
+
+  .live-btn svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+  }
+
+  .live-btn:hover {
+    background: #f1f5f9;
+    border-color: #64748b;
+    color: #0f172a;
+  }
+
+  .live-btn:active {
+    transform: scale(0.95);
+  }
+
+  .live-btn:focus-visible {
     outline: 2px solid #334155;
-    outline-offset: 3px;
+    outline-offset: 2px;
   }
 
   .power-text {

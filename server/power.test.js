@@ -86,6 +86,7 @@ describe('/api/power y /api/refresh (servidor real + webhook falso)', () => {
       { id: 'app_dev', name: 'App (Dev)', owner: 'ana', env: 'dev', pm2_name: 'app-dev', refresh_url: '/hooks/refrescar-app_dev', refresh_undo_url: '/hooks/deshacer-refresco-app_dev' },
       { id: 'app', name: 'App', owner: 'ana', env: 'prod', pm2_name: 'app', refresh_url: '/hooks/refrescar-app' },
       { id: 'listener', name: 'Listener', owner: 'root', pm2_name: 'webhook-listener' },
+      { id: 'docker_dev', name: 'Docker (Dev)', owner: 'root', env: 'dev', docker: true },
       { id: 'raro_dev', name: 'Raro', owner: 'root', env: 'dev', refresh_url: 'http://otro-host/x' },
     ]));
     writeFileSync(join(dir, '.power_token'), TOKEN + '\n');
@@ -146,6 +147,14 @@ describe('/api/power y /api/refresh (servidor real + webhook falso)', () => {
     assert.equal((await root('/api/power', 'POST', { id: 'app', action: 'delete' })).status, 400);
     assert.equal((await root('/api/power', 'POST', { id: 'no-existe', action: 'stop' })).status, 404);
     assert.equal((await root('/api/power', 'POST', { id: 'listener', action: 'stop' })).status, 400);
+    assert.equal(hook.calls.length, n);
+  });
+
+  it('una app de Docker se apaga aunque no tenga pm2_name; una sin ninguno de los dos, no', async () => {
+    assert.equal((await root('/api/power', 'POST', { id: 'docker_dev', action: 'stop' })).status, 200);
+    assert.deepEqual(hook.calls.at(-1).params, { action: 'stop', id: 'docker_dev', token: TOKEN });
+    const n = hook.calls.length;
+    assert.equal((await root('/api/power', 'POST', { id: 'raro_dev', action: 'stop' })).status, 400);
     assert.equal(hook.calls.length, n);
   });
 

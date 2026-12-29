@@ -192,7 +192,7 @@ async function handleApi(req, res, url) {
 
     if (path === '/api/power') {
       if (action !== 'stop' && action !== 'start') return send(res, 400, { error: 'Acción inválida' });
-      if (!app.pm2_name || POWER_PROTECTED.includes(app.pm2_name)) return send(res, 400, { error: 'Esta app no se apaga desde aquí' });
+      if ((!app.pm2_name && app.docker !== true) || POWER_PROTECTED.includes(app.pm2_name)) return send(res, 400, { error: 'Esta app no se apaga desde aquí' });
       console.log(`Power ${action} ${app.id} · por ${user.username}`);
       return callProtectedHook(res, '/hooks/power', { action, id: app.id });
     }
